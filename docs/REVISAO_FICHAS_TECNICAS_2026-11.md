@@ -87,3 +87,11 @@ Pedido: vitaminas, minerais e demais nutrientes opcionais do cadastro do ingredi
 - %VD: Anexo II para alimentos em geral; Anexo VIII só em suplemento e alimento para fins especiais, com uma coluna de %VD por grupo marcado. Calculado sobre o valor sem arredondar; nutriente declarado como 0 (Anexo IV) tem %VD 0%.
 - Rodapé: apenas "*Percentual de valores diários fornecidos pela porção." (removidas a frase do Anexo VIII e a nota "**" do pó para preparo na base A).
 - Validações ao gerar a ficha: açúcares totais ≤ carboidratos, adicionados ≤ totais, saturadas + trans ≤ gorduras totais, campos nutricionais obrigatórios preenchidos.
+
+## Correções 02/12 (Correções_02-12.docx)
+- Paginação: "Pág. i/n" real; cabeçalho completo (logo, título, código, revisão, data, página) em todas as páginas; cada seção é bloco indivisível (título nunca sozinho no fim da página). Função `ftpPaginar` (mede os blocos e distribui; roda ao gerar e, se necessário, ao imprimir).
+- Seção 1: denominação e classificação legal sem barra/alternativa e sem normas ("Pó para preparo de bebida" / "Pó para Preparo de Bebida"); gramatura em kg (≥ 1 kg) ou g (< 1 kg), por apresentação ("1 kg · 2 kg", "500 g · 1 kg").
+- Seção 3: porção = valor de 100 g × fração da porção, arredondado (IN 75, Anexo III); %VD sobre o valor da porção já arredondado (Anexo II). Substitui a regra do PR #65 (%VD sobre o valor sem arredondar).
+- Seções 6 e 7: mantém "(calculado)"; notas de rodapé retiradas (fórmula, ingredientes, frequência, laboratório, arquivamento de laudos).
+- Seção 7: café solúvel entra no cálculo ponderado com limites da IN 160/2022 (Pb 1,00 · Cd 0,20 · As 0,50 mg/kg · OTA 10 µg/kg).
+- Pendente: revisar o cadastro de limites por ingrediente — categorias sem limite de partida cadastrado continuam contribuindo com zero (hoje: lácteos, açúcares, gorduras, cacau, amidos e café solúvel têm limite).

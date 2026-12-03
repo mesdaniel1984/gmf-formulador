@@ -49,9 +49,9 @@ check(src.includes("id=\"tb-chocolate-po\"") && src.includes("id=\"tb-espessante
 // ---- matérias estranhas (RDC 623/2022) ----
 const me = (t) => { ctx.tipoSel = t; return ctx.ftpSecME(6); };
 check(me('leite-integral').includes('Máx. 1,5%') && me('leite-integral').includes('Máx. 5 na alíquota') && !me('leite-integral').includes('Máx. 60'), 'ME leite: geral (1,5% cinzas, 5 ácaros), insetos/pelos ausência');
-check(me('cafe-torrado-moido').includes('Máx. 60 em 25 g') && me('cafe-torrado-moido').includes('AOAC 988.16 b'), 'ME café: 60 insetos em 25 g; pelos ausência');
-check(me('cacau').includes('Máx. 25 em 50 g') && me('cacau').includes('Máx. 1 em 50 g') && me('cacau').includes('965.38 a'), 'ME cacau: 25 e 1 em 50 g');
-check(me('achocolatado').includes('Máx. 10 em 100 g') && me('chocolate-po').includes('Máx. 1 em 100 g') && me('chocolate-po').includes('965.38 b'), 'ME achocolatado/chocolate: 10 e 1 em 100 g');
+check(me('cafe-torrado-moido').includes('Máx. 60 em 25 g'), 'ME café: 60 insetos em 25 g; pelos ausência');
+check(me('cacau').includes('Máx. 25 em 50 g') && me('cacau').includes('Máx. 1 em 50 g') , 'ME cacau: 25 e 1 em 50 g');
+check(me('achocolatado').includes('Máx. 10 em 100 g') && me('chocolate-po').includes('Máx. 1 em 100 g') , 'ME achocolatado/chocolate: 10 e 1 em 100 g');
 ctx.receita = [{ d: { n: 'Soro de leite em pó' }, qtde: 700 }, { d: { n: 'Cacau em pó natural' }, qtde: 300 }];
 let pm = ctx.calcProRataME();
 check(pm.ins === 15 && pm.pel === 0.6, 'ME pro-rata 30% cacau em pó: insetos 15 · pelos 0,6 por 100 g');
@@ -60,7 +60,9 @@ check(me('suplemento-po').includes('Ausência') && !me('suplemento-po').includes
 ctx.receita = [{ d: { n: 'Cacau em pó' }, qtde: 200 }, { d: { n: 'Achocolatado em pó' }, qtde: 300 }, { d: { n: 'Açúcar' }, qtde: 500 }];
 pm = ctx.calcProRataME();
 check(pm.ins === 13 && pm.pel === 0.7, 'ME pro-rata cacau 20% + achocolatado 30%: insetos 13 · pelos 0,7');
-['mistura','composto-com','po-preparo','suplemento-po'].forEach(t => check(me(t).includes('Anexo I'), 'ME ' + t + ': pro-rata (art. 7º)'));
+['mistura','composto-com','po-preparo','suplemento-po','cafe-torrado-moido','cacau','achocolatado'].forEach(t => check(!/Frequência|Laboratório|Ingredientes considerados|Anexo I\b|AOAC/.test(me(t)), 'ME ' + t + ': sem nota de rodapé (fórmula, ingredientes, frequência, laboratório)'));
+ctx.receita = [{ d: { n: 'Cacau em pó' }, qtde: 300 }, { d: { n: 'Açúcar' }, qtde: 700 }];
+check(me('po-preparo').includes('(calculado)'), 'ME pro-rata: continua com a indicação "(calculado)"');
 
 // ---- SIF e lupa ----
 check(JSON.stringify(ctx.TIPOS_SIF) === JSON.stringify(['leite-integral','leite-instantaneo','leite-desnatado','composto-sem','composto-com','mistura']), 'SIF só: leite pó (3), composto lácteo (2), mistura láctea');
@@ -179,6 +181,47 @@ ctx.baseDietaSel = 'leite-integral';
 check(ctx.ftpSecMicro().includes('Cat. 9.e') && ctx.ftpSecContam().includes('nº 160'), 'dietas especiais com base leite integral: micro 9.e e contaminantes IN 160');
 check(ctx.ftpSecME().includes('Ausência'), 'dietas especiais: matérias estranhas pelo produto de base');
 check(ctx.TIPOS_LACTEOS.includes('dietas-especiais') && !!ctx.NUTRI_CFG['dietas-especiais'], 'dietas especiais: configuração nutricional e de lácteos definida');
+// ---- Correções 02/12: seção 1, café solúvel nos contaminantes, seções 6 e 7 sem nota, %VD sobre valor arredondado ----
+{
+  const h0 = src.indexOf('// Seção 1: textos limpos'), h1 = src.indexOf('function _ftpPares');
+  const hc = {}; vm.createContext(hc);
+  vm.runInContext(src.slice(h0, h1) + '\nthis.den=_ftpDenominacao;this.cls=_ftpClasse;this.gram=_fmtGramaturas;', hc);
+  check(hc.den('Pó para Preparo de Bebida/Alimento') === 'Pó para preparo de bebida', 'denominação sem barra/alternativa: "Pó para preparo de bebida"');
+  check(hc.den('Composto Lácteo com Adição') === 'Composto Lácteo com Adição', 'denominação sem barra permanece igual');
+  check(hc.cls('Pó para Preparo de Bebida/Alimento · ANVISA RDC 724/2022') === 'Pó para Preparo de Bebida', 'classificação legal só com a classificação (sem normas)');
+  check(hc.cls('Leite em Pó Integral · IN MAPA nº 53/2018 · Decreto 9.013/2017') === 'Leite em Pó Integral', 'classificação legal de leite em pó sem citar normas');
+  check(hc.gram('1 kg · 2 kg') === '1 kg · 2 kg' && hc.gram('500 g · 1 kg') === '500 g · 1 kg' && hc.gram('200 g · 500 g') === '200 g · 500 g', 'gramatura: exemplos do documento');
+  check(hc.gram('2000 g') === '2 kg' && hc.gram('1 Kg') === '1 kg' && hc.gram('1000g') === '1 kg' && hc.gram('800 G') === '800 g' && hc.gram('1500 g') === '1,5 kg' && hc.gram('0,5 kg') === '500 g', 'gramatura: ≥1 kg em kg minúsculo, <1 kg em g; sem "2000 g" nem "Kg"');
+  check(hc.gram('500 g · 2000 g') === '500 g · 2 kg', 'gramatura: cada apresentação segue a regra separadamente');
+}
+// café solúvel: limites da IN 160/2022 entram no cálculo ponderado (e nenhum fica como "sem limite")
+ctx.tipoSel = 'po-preparo';
+{
+  ctx.receita = [{ d: { n: 'Café solúvel' }, qtde: 50 }, { d: { n: 'Leite em pó integral', lacteo: 'lacteo' }, qtde: 950 }];
+  const cs = ctx.ftpSecContam();
+  // 5% café (Pb 1,00 · Cd 0,20 · As 0,50 · OTA 10) + 95% lácteo (Pb 0,20 · Cd 0,50 · As 0,50)
+  check(cs.includes('Máx. 0,24 mg/kg') && cs.includes('Máx. 0,485 mg/kg') && cs.includes('Máx. 0,5 mg/kg') && cs.includes('Máx. 0,5 mcg/kg'), 'café solúvel 5%: Pb 0,24 · Cd 0,485 · As 0,5 · OTA 0,5 (ponderado)');
+  check(cs.includes('(calculado)') && !/Frequência|Laudos arquivados|sem limite de partida|Calculado pela fórmula|POP-QUA/.test(cs), 'seção 7: "(calculado)" sem nota de rodapé');
+  ctx.receita = [{ d: { n: 'Café solúvel' }, qtde: 1000 }];
+  const c100 = ctx.calcProRataPartida(['pb','cd','as','ota']);
+  check(c100.semLimite.length === 0 && c100.itens.length === 4, 'café solúvel é ingrediente com limite (não vai para "sem limite")');
+  ctx.receita = [{ d: { n: 'Café solúvel' }, qtde: 50 }, { d: { n: 'Cacau em pó' }, qtde: 50 }, { d: { n: 'Leite em pó integral', lacteo: 'lacteo' }, qtde: 400 }, { d: { n: 'Açúcar' }, qtde: 500 }];
+  const rr = ctx.calcProRataPartida(['pb','cd','as','ota']);
+  check(rr.itens.some(i => i[0].startsWith('Ocratoxina') && i[1].includes('Máx. 0,75 mcg/kg')), 'ocratoxina A: café 5% × 10 + cacau 5% × 5 = 0,75 mcg/kg');
+}
+// %VD sobre o valor da porção já arredondado
+{
+  const Tv = { kcal: 0, cho: 0, act: 0, acad: 0, ptn: 12.55, gt: 0, gs: 0, tr: 0, fi: 0, na: 0 };
+  const vv = ctx.ftpSecNutri({ tipo: 'leite-integral', T: Tv, P100: 40, pesoTotal: 1000, medida: 'x', alertas: [], ehSIF: false });
+  // porção 40 g: 12,55 × 0,4 = 5,02 → 5 g (arredondado) → %VD = 5/50 = 10% (sem arredondar daria 5,02/50 = 10%)
+  check(/Proteínas \(g\)<\/td>[^]*?>5<\/td>[^]*?>10%<\/td>/.test(vv), 'porção 40 g: valor = 100 g × 0,4 arredondado; %VD pelo valor arredondado');
+  const Tw = Object.assign({}, Tv, { ptn: 12.4 });   // 12,4 × 0,4 = 4,96 → 5 g → %VD 10% (pelo valor arredondado; sem arredondar seria 9,92 → 10%)
+  const Tz = Object.assign({}, Tv, { ptn: 11.8 });   // 11,8 × 0,4 = 4,72 → 4,7 g → 4,7/50 = 9%
+  check(/Proteínas \(g\)<\/td>[^]*?>4,7<\/td>[^]*?>9%<\/td>/.test(ctx.ftpSecNutri({ tipo: 'leite-integral', T: Tz, P100: 40, pesoTotal: 1000, medida: 'x', alertas: [], ehSIF: false })), 'porção 40 g: 11,8 × 0,4 = 4,72 → 4,7 g → 9% (VDR 50 g)');
+  const Tg = { kcal: 0, cho: 0, act: 0, acad: 0, ptn: 0, gt: 15.425, gs: 0, tr: 0, fi: 0, na: 0 };   // 15,425 × 0,4 = 6,17 → 6,2 g; %VD: 6,2/65 = 9,54% → 10% (sobre o valor sem arredondar seria 9,49% → 9%)
+  check(/Gorduras totais \(g\)<\/td>[^]*?>6,2<\/td>[^]*?>10%<\/td>/.test(ctx.ftpSecNutri({ tipo: 'leite-integral', T: Tg, P100: 40, pesoTotal: 1000, medida: 'x', alertas: [], ehSIF: false })), '%VD usa o valor da porção já arredondado (6,2 g → 10%, não 6,17 g → 9%)');
+}
+
 console.log('\n' + ok + ' ok, ' + fail + ' falha(s)');
 process.exit(fail ? 1 : 0);
 // ===== Correções 26/11 — PR 1 =====

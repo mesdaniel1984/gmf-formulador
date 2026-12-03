@@ -2263,7 +2263,7 @@ const TEMPLATES = {
   },
 
   'po-preparo': {
-    label: 'Pó para Preparo de Bebida/Alimento',
+    label: 'Pó para preparo de bebida',
     classe: 'po-preparo',
     legal: `<strong>ANVISA — RDC nº 724, de 01/09/2022</strong> + <strong>IN nº 161, de 01/09/2022</strong> (categoria 23.b)<br>
       • Sem padrão de identidade e qualidade MAPA · Regulado exclusivamente pela ANVISA<br>
@@ -2866,6 +2866,7 @@ const LIMITES_PARTIDA = {
   gordura: { pb: 0.10, as: 0.10 },
   cacau:   { pb: 0.40, cd: 0.30, as: 0.40, afla: 5, ota: 5 },
   amido:   { pb: 0.20, cd: 0.10, as: 0.30, fumo: 1000 },
+  cafe:    { pb: 1.00, cd: 0.20, as: 0.50, ota: 10 },   // café solúvel — IN 160/2022
 };
 const _ROTULO_PARAM = {
   pb: ['Chumbo (Pb)', 'mg/kg'], cd: ['Cádmio (Cd)', 'mg/kg'], as: ['Arsênio total (As)', 'mg/kg'],
@@ -2876,6 +2877,7 @@ const _ROTULO_PARAM = {
 function _catPartida(ing) {
   const n = (ing && ing.n || '').toLowerCase();
   if (!n) return null;
+  if (/caf[eé]/.test(n) && !/leite/.test(n)) return 'cafe';   // café solúvel (IN 160/2022): entra no cálculo ponderado
   if (n.includes('cacau') || n.includes('chocolate')) return 'cacau';
   if (n.includes('óleo') || n.includes('oleo') || n.includes('gordura vegetal') || n.includes('gordura de palma')) return 'gordura';
   if (ing.lacteo === 'lacteo' || /leite|lácteo|lacteo|soro|permeado|caseina|caseinato|whey|wpc|wpi/.test(n)) return 'lacteo';
@@ -2972,7 +2974,7 @@ function ftpSecContam() {
       const pl = _pctLeitePoReceita();
       if (pl > 0) {
         const lim = Math.round(5.0 * pl / 100 * 1000) / 1000;
-        corpo += _ftpRows([['Aflatoxina M1 (fração láctea)', 'Máx. ' + String(lim).replace('.', ',') + ' mcg/kg <span style="font-size:7px">(5,0 × ' + pl.toFixed(1).replace('.', ',') + '% de leite em pó)</span>']]);
+        corpo += _ftpRows([['Aflatoxina M1 (fração láctea)', 'Máx. ' + String(lim).replace('.', ',') + ' mcg/kg <span style="font-size:7px">(calculado)</span>']]);
       }
     }
     nota = 'Limite direto';
@@ -2980,7 +2982,6 @@ function ftpSecContam() {
   return `<div class="ftp-sec">
       <div class="ftp-sec-t">7. Contaminantes Químicos, Metais Pesados e Micotoxinas — ${c.norma}</div>
       ${corpo}
-      <div class="ftp-row"><div class="ftp-cell" style="flex:4"><div class="ftp-lbl" style="font-size:7px">${nota} · Frequência: por fornecedor / semestral ou conforme POP-QUA-008. Laudos arquivados por 2 anos.</div></div></div>
     </div>`;
 }
 // ===== FIM REGRAS REGULATÓRIAS =====
@@ -3058,7 +3059,6 @@ function ftpSecME(num) {
   return `<div class="ftp-sec">
       <div class="ftp-sec-t">${num}. Matérias Estranhas e Sujidades — RDC ANVISA nº 623/2022</div>
       ${_ftpRows(itens)}
-      <div class="ftp-row"><div class="ftp-cell" style="flex:4"><div class="ftp-lbl" style="font-size:7px">${nota} · Frequência: por lote · Laboratório interno / terceirizado</div></div></div>
     </div>`;
 }
 // ===== FIM MATÉRIAS ESTRANHAS =====
@@ -3285,8 +3285,9 @@ function ftpSecNutri(o) {
       const _pv = porVal(k, b.g), _txt = _nRound(_pv, t, _sc(T, b.g));
       if (c === 'porc') return `<td style="${cell};text-align:center">${_txt}</td>`;
       const _g = c.indexOf(':') > 0 ? Number(c.split(':')[1]) : null, _vd = _vdrG(k, vd0, _g);
-      // %VD sobre o valor sem arredondar; nutriente declarado como 0 (quantidade não significativa, Anexo IV) → 0%
-      return `<td style="${cell};text-align:center">${_vd ? (_txt === '0' ? 0 : Math.round(_pv / _vd * 100)) + '%' : '—'}</td>`;
+      // %VD sobre o valor da porção já arredondado (IN 75/2020, Anexo III); nutriente declarado como 0 (Anexo IV) → 0%
+      const _rv = parseFloat(String(_txt).replace(',', '.'));
+      return `<td style="${cell};text-align:center">${_vd ? (_txt === '0' ? 0 : Math.round((isNaN(_rv) ? _pv : _rv) / _vd * 100)) + '%' : '—'}</td>`;
     }).join('')).join('');
     return `<tr><td style="${cell};text-align:left">${_recuo(n)}${l}</td>${tds}</tr>`;
   }).join('');
@@ -3363,7 +3364,26 @@ function ftpSecNutri(o) {
 }
 // ===== FIM TABELA NUTRICIONAL =====
 
-// ===== FICHA TÉCNICA COMPACTA — 1 página A4, 1 assinatura (modelo aprovado nov/2026) =====
+// ===== FICHA TÉCNICA COMPACTA — A4, cabeçalho repetido em todas as páginas (modelo aprovado nov/2026; paginação dez/2026) =====
+// Seção 1: textos limpos (sem barra/alternativas, sem citar normas) e gramatura em kg/g
+function _ftpSemAlternativa(t) {
+  t = String(t == null ? '' : t).split(' · ')[0].trim();
+  if (/\S\/\S/.test(t)) t = t.split('/')[0].trim();            // "Bebida/Alimento" → só a primeira denominação
+  return t;
+}
+function _ftpDenominacao(t) {
+  t = _ftpSemAlternativa(t);
+  return /^pó para preparo de bebida$/i.test(t) ? 'Pó para preparo de bebida' : t;
+}
+function _ftpClasse(t) { return _ftpSemAlternativa(t); }
+function _fmtGramaturas(txt) {
+  return String(txt == null ? '' : txt).replace(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/gi, (m, v, u) => {
+    let g = parseFloat(v.replace(',', '.')) * (u.toLowerCase() === 'kg' ? 1000 : 1);
+    if (!(g > 0)) return m;
+    if (g >= 1000) return String(Math.round(g / 1000 * 1000) / 1000).replace('.', ',') + ' kg';
+    return String(Math.round(g * 100) / 100).replace('.', ',') + ' g';
+  });
+}
 function _ftpPares(html) {
   const d = document.createElement('div'); d.innerHTML = html;
   const titulo = (d.querySelector('.ftp-sec-t')?.textContent || '').replace(/^\d+\.\s*/, '').trim();
@@ -3411,16 +3431,15 @@ function ftpDocCompacto(o) {
   }
   const meParts = _ftpPares(ftpSecME(6));
   const id1 = [
-    ['Denominação de venda', '<b>' + o.denominacao + '</b>'], ['Marca', o.marca], ['Registro', o.registro],
-    ['Gramatura', o.gramatura], ['Validade', o.validade]];
+    ['Denominação de venda', '<b>' + _ftpDenominacao(o.denominacao) + '</b>'], ['Marca', o.marca], ['Registro', o.registro],
+    ['Gramatura', _fmtGramaturas(o.gramatura)], ['Validade', o.validade]];
   const id2 = [
-    ['Classificação legal', '<b>' + o.classe + ' — ANVISA (RDC 429/2020, IN 75/2020, RDC 778/2023 e IN 211/2023)</b>'],
+    ['Classificação legal', '<b>' + _ftpClasse(o.classe) + '</b>'],
     ['Alergênicos · glúten · lactose', o.alergenicos + ' · ' + o.glutenlactose],
     ['Aspecto / cor', o.aspecto], ['Sabor e odor', o.sabor]];
   const _fab = FABRICANTES[o.fabricante] || FABRICANTES[_fabPadrao(o.tipo)];
   const id3 = [['Fabricante', '<b>' + _fab.nome + '</b> · CNPJ ' + _fab.cnpj + ' · ' + _fab.end]];
-  return `<div id="ftpDocInner" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5px;color:#000;max-width:718px;margin:0 auto;background:#fff;padding:0">
-    <div style="display:flex;align-items:center;border-bottom:2px solid #1e3a8a;padding-bottom:4px">
+  const hdr = `<div class="ftp-pghdr" style="display:flex;align-items:center;border-bottom:2px solid #1e3a8a;padding-bottom:4px">
       <div style="background:#1e3a8a;color:#fff;padding:5px 9px;display:flex;flex-direction:column;align-items:center;min-width:64px">
         <img src="${LOGO}" style="width:34px;margin-bottom:2px" onerror="this.style.display='none'">
         <div style="font-size:6px;font-weight:700;text-align:center;line-height:1.2">GMF<br>GRUPO MF PARIS</div>
@@ -3429,11 +3448,12 @@ function ftpDocCompacto(o) {
         <div style="font-size:7.5px;color:#1e3a8a;font-weight:700;letter-spacing:.5px">FICHA TÉCNICA DE PRODUTO</div>
         <div style="font-size:14px;font-weight:900;color:#1e3a8a;line-height:1.15">${o.nome}</div>
       </div>
-      <div style="text-align:right;font-size:8px;line-height:1.45;color:#000">Código: <b>${o.codigo}</b> · Rev.: <b>${o.revisao}</b><br>Data: <b>${o.data}</b> · Pág. <b>1/1</b></div>
-    </div>
-    <div style="${SB}"><div style="${ST}">1. Identificação do produto</div>${grid(id1, '2fr 1.2fr 1fr 1fr 1.2fr')}${grid(id2, '1.6fr 1.6fr 1fr 1fr')}${grid(id3, '1fr')}</div>
-    <div style="${SB}"><div style="${ST}">2. Lista de ingredientes</div><div style="padding:3px 6px;line-height:1.35">${o.ingList}<br><b>${o.alergenicos}</b></div></div>
-    ${nu.wide ? `<div style="${SB}"><div style="${ST}">3. Informação nutricional</div><div style="padding:4px">${nu.tabela}</div></div>
+      <div style="text-align:right;font-size:8px;line-height:1.45;color:#000">Código: <b>${o.codigo}</b> · Rev.: <b>${o.revisao}</b><br>Data: <b>${o.data}</b> · Pág. <b>{{PG}}</b></div>
+    </div>`;
+  const blk = (h) => `<div class="ftp-blk">${h}</div>`;
+  const b1 = `<div style="${SB}"><div style="${ST}">1. Identificação do produto</div>${grid(id1, '2fr 1.2fr 1fr 1fr 1.2fr')}${grid(id2, '1.6fr 1.6fr 1fr 1fr')}${grid(id3, '1fr')}</div>`;
+  const b2 = `<div style="${SB}"><div style="${ST}">2. Lista de ingredientes</div><div style="padding:3px 6px;line-height:1.35">${o.ingList}<br><b>${o.alergenicos}</b></div></div>`;
+  const b34 = nu.wide ? `<div style="${SB}"><div style="${ST}">3. Informação nutricional</div><div style="padding:4px">${nu.tabela}</div></div>
     <div style="display:flex;gap:4px;align-items:stretch">
       <div style="${SB};flex:1"><div style="${ST}">4. Padrões físico-químicos</div>${grid(fq, '1fr 1.4fr 1fr')}</div>
       <div style="margin-top:4px;display:flex;gap:4px;align-items:stretch">${nu.lupa}${nu.sif}</div>
@@ -3443,15 +3463,47 @@ function ftpDocCompacto(o) {
         <div style="${SB}"><div style="${ST}">4. Padrões físico-químicos</div>${grid(fq, '1fr 1.4fr 1fr')}</div>
         <div style="margin-top:4px;display:flex;flex-direction:column;gap:4px">${nu.lupa}${nu.sif}</div>
       </div>
-    </div>`}
-    ${sec(5, _ftpPares(ftpSecMicro()), 4)}
-    ${sec(6, meParts, 3)}
-    ${sec(7, _ftpPares(ftpSecContam()), 4)}
-    <div style="${SB}"><div style="${ST}">8. Embalagem, armazenamento e preparo</div>${grid([['Primária', o.emb1], ['Secundária', o.emb2], ['Paletização', o.paletizacao]], '1.3fr 1.3fr 1.4fr')}${grid([['Armazenamento e transporte', o.armazenamento], ['Modo de preparo', o.preparo]], '1fr 1fr')}</div>
-    <div style="${SB}"><div style="${ST}">9. Informações obrigatórias e restrições</div><div style="padding:3px 6px;font-weight:700;line-height:1.35">${obsTxt}</div></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:12px"><div style="width:240px;text-align:center"><div style="border-bottom:1px solid #000;min-height:20px;font-weight:700;font-size:9px">${o.aprovado || '&nbsp;'}</div><div style="font-size:7.5px;color:#000">Responsável Técnico — Aprovação</div></div></div>
-    <div style="border-top:1px solid #000;margin-top:5px;padding-top:2px;font-size:7px;color:#000;display:flex;justify-content:space-between"><span>Grupo MF Paris Alimentos · ${_fab.nome.replace(/ Ltda$/,'')} · Contagem/MG</span><b>CÓPIA NÃO CONTROLADA</b><span>Gerado em ${o.data}</span></div>
+    </div>`;
+  const b8 = `<div style="${SB}"><div style="${ST}">8. Embalagem, armazenamento e preparo</div>${grid([['Primária', o.emb1], ['Secundária', o.emb2], ['Paletização', o.paletizacao]], '1.3fr 1.3fr 1.4fr')}${grid([['Armazenamento e transporte', o.armazenamento], ['Modo de preparo', o.preparo]], '1fr 1fr')}</div>`;
+  const b9 = `<div style="${SB}"><div style="${ST}">9. Informações obrigatórias e restrições</div><div style="padding:3px 6px;font-weight:700;line-height:1.35">${obsTxt}</div></div>`;
+  const bFim = `<div style="display:flex;justify-content:flex-end;margin-top:12px"><div style="width:240px;text-align:center"><div style="border-bottom:1px solid #000;min-height:20px;font-weight:700;font-size:9px">${o.aprovado || '&nbsp;'}</div><div style="font-size:7.5px;color:#000">Responsável Técnico — Aprovação</div></div></div>
+    <div style="border-top:1px solid #000;margin-top:5px;padding-top:2px;font-size:7px;color:#000;display:flex;justify-content:space-between"><span>Grupo MF Paris Alimentos · ${_fab.nome.replace(/ Ltda$/,'')} · Contagem/MG</span><b>CÓPIA NÃO CONTROLADA</b><span>Gerado em ${o.data}</span></div>`;
+  // cada seção é um bloco indivisível (título + conteúdo); a paginação (ftpPaginar) distribui os blocos nas páginas
+  const blocos = [b1, b2, b34, sec(5, _ftpPares(ftpSecMicro()), 4), sec(6, meParts, 3), sec(7, _ftpPares(ftpSecContam()), 4), b8, b9, bFim].map(blk).join('');
+  return `<div id="ftpDocInner" data-pag="0" style="font-family:Arial,Helvetica,sans-serif;font-size:8.5px;color:#000;max-width:718px;margin:0 auto;background:#fff;padding:0">
+    <template id="ftpHdrTpl">${hdr}</template>
+    <div class="ftp-page">${hdr.replace('{{PG}}', '1/1')}<div class="ftp-src">${blocos}</div></div>
   </div>`;
+}
+// Distribui os blocos em páginas A4: cabeçalho completo em todas, "Pág. i/n" real, e nenhuma seção dividida
+// (título e conteúdo andam juntos: se a seção não cabe, ela inteira vai para a página seguinte).
+function ftpPaginar(root, cap) {
+  root = root || document.getElementById('ftpDocInner');
+  if (!root || !root.querySelector('.ftp-blk')) return 0;
+  const w = root.getBoundingClientRect().width;
+  if (!w) return 0;                                   // oculto: não dá para medir (paginar depois, ao imprimir)
+  const tpl = root.querySelector('#ftpHdrTpl'); if (!tpl) return 0;
+  const hdrHtml = tpl.innerHTML;
+  const blocos = Array.from(root.querySelectorAll('.ftp-blk')).map(b => b.outerHTML);
+  const CAP = cap || 1040;                             // A4 297 mm − 2×8 mm de margem ≈ 1062 px
+  const m = document.createElement('div');
+  m.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;width:' + w + 'px;font-family:Arial,Helvetica,sans-serif;font-size:8.5px';
+  m.innerHTML = hdrHtml.replace('{{PG}}', '9/9') + blocos.join('');
+  document.body.appendChild(m);
+  const hh = m.firstElementChild.getBoundingClientRect().height + 4;
+  const hs = Array.from(m.querySelectorAll(':scope > .ftp-blk')).map(b => b.getBoundingClientRect().height);
+  document.body.removeChild(m);
+  const pags = []; let atual = [], usado = hh;
+  blocos.forEach((h, i) => {
+    if (atual.length && usado + hs[i] > CAP) { pags.push(atual); atual = []; usado = hh; }
+    atual.push(h); usado += hs[i];
+  });
+  if (atual.length) pags.push(atual);
+  const n = pags.length;
+  root.innerHTML = '<template id="ftpHdrTpl">' + hdrHtml + '</template>' + pags.map((p, i) =>
+    '<div class="ftp-page"' + (i < n - 1 ? ' style="break-after:page;page-break-after:always"' : '') + '>' + hdrHtml.replace('{{PG}}', (i + 1) + '/' + n) + p.join('') + '</div>').join('');
+  root.setAttribute('data-pag', '1');
+  return n;
 }
 // ===== FIM FICHA COMPACTA =====
 
@@ -4494,11 +4546,14 @@ function renderStep4(){
     aprovado: gv('p_aprovado','')
   })}
 `;
+
+  try { ftpPaginar(); } catch (e) { console.warn('paginação da ficha', e); }
 }
 
 function imprimirFTP(){
   const doc=document.getElementById('ftpDocInner');
   if(!doc){alert('Gere a Ficha Técnica antes de imprimir.');return;}
+  if(doc.getAttribute('data-pag')!=='1'){ try{ ftpPaginar(doc); }catch(e){} }
   const nome=gv('p_nome','Produto');
   const w=window.open('','_blank','width=960,height=720');
   w.document.write(`<!DOCTYPE html><html><head>
@@ -4506,6 +4561,7 @@ function imprimirFTP(){
     <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;background:#fff}
     @page{size:A4 portrait;margin:8mm}
     #ftpDocInner{max-width:none !important;width:100%}
+    .ftp-blk{break-inside:avoid;page-break-inside:avoid}
     @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
     .ftp-doc{font-family:Arial,Helvetica,sans-serif;font-size:10px;color:#000;background:#fff;border:2px solid #1e3a8a;border-radius:4px;overflow:hidden}
     .ftp-hdr{background:#1e3a8a;color:#fff;padding:8px 14px;display:flex;align-items:center;justify-content:space-between}
